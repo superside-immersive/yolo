@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tracking Audiencia</title>
+  <style>
+    /* ── Reset & base ────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #0d0d0d;
+      --bg2:       #161616;
+      --bg3:       #1e1e1e;
+      --border:    #2a2a2a;
+      --accent:    #00ff88;
+      --accent2:   #00c8ff;
+      --danger:    #ff4444;
+      --warn:      #ffaa00;
+      --txt:       #e8e8e8;
+      --txt2:      #888;
+      --panel:     280px;
+      --radius:    8px;
+      --font:      'Segoe UI', system-ui, sans-serif;
+    }
+    html, body {
+      height: 100%; background: var(--bg); color: var(--txt);
+      font-family: var(--font); overflow: hidden;
+    }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+    .app {
+      display: grid;
+      grid-template-columns: 1fr var(--panel);
+      grid-template-rows: 44px 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    /* ── Header ──────────────────────────────────────────────── */
+    header {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; gap: 14px;
+      padding: 0 18px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+    }
+    header .logo {
+      font-size: 13px; font-weight: 700; letter-spacing: 2px;
+      color: var(--accent); text-transform: uppercase;
+    }
+    header .sep { flex: 1; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 12px; font-weight: 600;
+      border: 1px solid;
+    }
+    .pill.mode-menu      { color: var(--txt2);   border-color: #333; }
+    .pill.mode-calibrando{ color: var(--warn);   border-color: var(--warn);   background: #2a1f00; }
+    .pill.mode-tracking  { color: var(--accent); border-color: var(--accent); background: #002a18; }
+    .pill .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: currentColor; animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity:1; } 50% { opacity:0.3; }
+    }
+
+    /* ── Video area ──────────────────────────────────────────── */
+    .video-wrap {
+      position: relative; overflow: hidden; background: #000;
+    }
+    #stream {
+      width: 100%; height: 100%; object-fit: contain;
+      display: block; user-select: none;
+    }
+    /* El cursor del video-wrap cambia según el modo */
+    #video-wrap.calib-cursor { cursor: crosshair; }
+    #video-wrap:not(.calib-cursor) { cursor: default; }
+
+    /* ── SVG overlay zone points ─────────────────────────────── */
+    #zone-svg {
+      position: absolute; inset: 0; pointer-events: none;
+      width: 100%; height: 100%;
+    }
+    .zone-poly {
+      fill: rgba(0,255,136,0.08);
+      stroke: #00ff88; stroke-width: 2;
+      stroke-dasharray: 6 4;
+    }
+    .zone-pt {
+      fill: #00c8ff; stroke: #fff; stroke-width: 1.5;
+      cursor: pointer; pointer-events: all;
+    }
+
+    /* ── Panel lateral ───────────────────────────────────────── */
+    .panel {
+      background: var(--bg2);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      display: flex; flex-direction: column; gap: 0;
+    }
+    .section {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-title {
+      font-size: 10px; font-weight: 700; letter-spacing: 1.5px;
+      text-transform: uppercase; color: var(--txt2);
+      margin-bottom: 12px;
+    }
+
+    /* ── Stats ───────────────────────────────────────────────── */
+    .stat-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .stat-box {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 12px;
+    }
+    .stat-label { font-size: 10px; color: var(--txt2); margin-bottom: 4px; }
+    .stat-value { font-size: 26px; font-weight: 700; color: var(--accent); line-height:1; }
+    .stat-value.small { font-size: 13px; color: var(--txt); word-break:break-all; }
+
+    /* ── Fuente ──────────────────────────────────────────────── */
+    .source-options { display: flex; flex-direction: column; gap: 6px; }
+    .source-btn {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 12px; border-radius: var(--radius);
+      border: 1px solid var(--border); background: var(--bg3);
+      color: var(--txt); font-size: 13px; cursor: pointer;
+      transition: border-color .15s, background .15s;
+      width: 100%; text-align: left;
+    }
+    .source-btn:hover  { border-color: var(--accent2); background: #0d1f2a; }
+    .source-btn.active { border-color: var(--accent);  background: #002a18; color: var(--accent); }
+    .source-btn .icon  { font-size: 16px; flex-shrink: 0; }
+    .source-btn .lbl   { flex: 1; font-weight: 600; }
+    .source-btn .sub   { font-size: 10px; color: var(--txt2); margin-top: 1px; }
+
+    /* ── Upload drag & drop ──────────────────────────────────── */
+    #drop-zone {
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 16px; text-align: center;
+      color: var(--txt2); font-size: 12px; cursor: pointer;
+      transition: border-color .2s, background .2s;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent2); background: #0d1f2a; color: var(--txt);
+    }
+    #drop-zone .icon { font-size: 22px; margin-bottom: 6px; }
+    #file-input { display: none; }
+
+    /* ── Botones de zona ─────────────────────────────────────── */
+    .btn-row { display: flex; gap: 8px; }
+    .btn {
+      flex: 1; padding: 9px 10px; border-radius: var(--radius);
+      border: 1px solid var(--border); background: var(--bg3);
+      color: var(--txt); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all .15s; text-align: center;
+    }
+    .btn:hover           { filter: brightness(1.3); }
+    .btn.primary         { border-color: var(--accent); color: var(--accent); background: #002a18; }
+    .btn.danger          { border-color: var(--danger); color: var(--danger); background: #2a0000; }
+    .btn:disabled        { opacity: .35; cursor: not-allowed; }
+
+    /* ── Info calibración ────────────────────────────────────── */
+    .calib-info {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 12px;
+      font-size: 12px; color: var(--txt2); line-height: 1.6;
+    }
+    .calib-info b { color: var(--accent); }
+    #pt-count { color: var(--accent); font-weight: 700; }
+
+    /* ── Toast ───────────────────────────────────────────────── */
+    #toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: var(--bg3); border: 1px solid var(--border);
+      padding: 10px 20px; border-radius: 20px;
+      font-size: 13px; font-weight: 600;
+      opacity: 0; transition: opacity .3s;
+      pointer-events: none; z-index: 100;
+    }
+    #toast.show { opacity: 1; }
+
+    /* ── Webcam list ─────────────────────────────────────────── */
+    #webcam-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+
+    /* ── Scrollbar ───────────────────────────────────────────── */
+    ::-webkit-scrollbar      { width: 5px; }
+    ::-webkit-scrollbar-track{ background: var(--bg2); }
+    ::-webkit-scrollbar-thumb{ background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── Header ── -->
+  <header>
+    <span class="logo">● Tracking Audiencia</span>
+    <span class="sep"></span>
+    <span class="pill mode-menu" id="mode-pill">
+      <span class="dot"></span>
+      <span id="mode-label">Iniciando…</span>
+    </span>
+  </header>
+
+  <!-- ── Video + canvas overlay ── -->
+  <div class="video-wrap" id="video-wrap">
+    <img id="stream" src="/video_feed" alt="stream" draggable="false" />
+    <svg id="zone-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <!-- ── Panel lateral ── -->
+  <aside class="panel">
+
+    <!-- Stats -->
+    <div class="section">
+      <div class="section-title">En tiempo real</div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">Personas en zona</div>
+          <div class="stat-value" id="stat-persons">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">FPS</div>
+          <div class="stat-value" id="stat-fps" style="color:var(--accent2)">—</div>
+        </div>
+      </div>
+      <div style="margin-top:8px;display:flex;gap:6px;align-items:center;">
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;font-size:11px;color:var(--accent2);font-weight:700;flex:1;" id="stat-model">—</div>
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;font-size:11px;color:var(--txt2);" id="stat-tracker">ByteTrack</div>
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;font-size:11px;color:var(--txt2);" id="stat-source-sm">—</div>
+      </div>
+    </div>
+
+    <!-- Fuente -->
+    <div class="section">
+      <div class="section-title">Fuente de video</div>
+      <div class="source-options">
+
+        <button class="source-btn" id="btn-tapo" onclick="selectSource('tapo')">
+          <span class="icon">📡</span>
+          <div>
+            <div class="lbl">Cámara Tapo</div>
+            <div class="sub">RTSP — 192.168.0.96</div>
+          </div>
+        </button>
+
+        <button class="source-btn" id="btn-webcam" onclick="toggleWebcams()">
+          <span class="icon">🎥</span>
+          <div>
+            <div class="lbl">Webcam</div>
+            <div class="sub">Detectar disponibles</div>
+          </div>
+        </button>
+        <div id="webcam-list" style="display:none"></div>
+
+        <!-- Drop zone -->
+        <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <div class="icon">🎞</div>
+          <div>Arrastrá un video aquí</div>
+          <div style="font-size:10px;margin-top:4px;color:var(--txt2)">o hacé clic para elegir archivo</div>
+        </div>
+        <input type="file" id="file-input" accept="video/*" />
+
+      </div>
+    </div>
+
+    <!-- Modelo -->
+    <div class="section">
+      <div class="section-title">Modelo YOLO</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px" id="model-grid">
+        <button class="btn" id="mdl-yolo11n" onclick="setModel('yolo11n.pt')" title="~80 FPS — más rápido">11n<br><span style="font-size:9px;color:var(--txt2)">~80 FPS</span></button>
+        <button class="btn" id="mdl-yolo11s" onclick="setModel('yolo11s.pt')" title="~55 FPS">11s<br><span style="font-size:9px;color:var(--txt2)">~55 FPS</span></button>
+        <button class="btn primary" id="mdl-yolo11m" onclick="setModel('yolo11m.pt')" title="~40 FPS — recomendado">11m<br><span style="font-size:9px">~40 FPS ★</span></button>
+        <button class="btn" id="mdl-yolo11l" onclick="setModel('yolo11l.pt')" title="~25 FPS — más preciso">11l<br><span style="font-size:9px;color:var(--txt2)">~25 FPS</span></button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="font-size:11px;color:var(--txt2);white-space:nowrap">Res. inferencia</span>
+        <select id="imgsz-select" onchange="setImgsz(this.value)"
+          style="flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--txt);
+                 border-radius:var(--radius);padding:5px 8px;font-size:12px;cursor:pointer">
+          <option value="480">480 px — más rápido</option>
+          <option value="640" selected>640 px — balance</option>
+          <option value="960">960 px — más preciso</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Zona de calibración -->
+    <div class="section">
+      <div class="section-title">Zona de detección</div>
+      <div class="calib-info">
+        <b>Clic</b> en el video para marcar puntos.<br>
+        Mínimo 3 puntos — actual: <span id="pt-count">0</span>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn" id="btn-undo" onclick="undoPoint()">↩ Deshacer</button>
+        <button class="btn primary" id="btn-confirm" onclick="confirmZone()">✓ Confirmar</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn danger" onclick="resetZone()">✕ Reiniciar zona</button>
+      </div>
+    </div>
+
+    <!-- Confianza -->
+    <div class="section">
+      <div class="section-title">Detección</div>
+      <div class="calib-info" style="margin-bottom:10px">
+        <b>Confianza mínima:</b> <span id="conf-val">35%</span><br>
+        <span style="font-size:10px">Subila si hay falsos positivos</span>
+      </div>
+      <input type="range" id="conf-slider" min="5" max="85" value="35"
+        style="width:100%;accent-color:var(--accent);cursor:pointer"
+        oninput="onConfChange(this.value)" onchange="sendConf(this.value)" />
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--txt2);margin-top:2px">
+        <span>5% — más detección</span><span>85% — más preciso</span>
+      </div>
+    </div>
+
+    <!-- Atajos -->
+    <div class="section" style="border-bottom:none; flex:1">
+      <div class="section-title">Atajos</div>
+      <div class="calib-info">
+        <b>Clic en video</b> → agregar punto<br>
+        <b>Botón Deshacer</b> → borrar último<br>
+        <b>Confirmar</b> → activar tracking<br>
+        <b>Reiniciar zona</b> → volver a calibrar
+      </div>
+    </div>
+
+  </aside>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ── WebSocket ───────────────────────────────────────────────────────────────
+let ws;
+let frameW = 1280, frameH = 720;
+let zonePoints = [];   // coords en espacio de frame
+let calibMode = true;  // true por defecto hasta recibir estado del servidor
+let wsReady = false;
+
+function connectWS() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => {
+    wsReady = true;
+    ws.send(JSON.stringify({ action: "get_zone" }));
+  };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "stats") handleStats(msg);
+    else if (msg.type === "zone") handleZone(msg);
+    else if (msg.type === "ack") handleAck(msg);
+  };
+  ws.onclose = () => {
+    wsReady = false;
+    setTimeout(connectWS, 2000);
+  };
+}
+
+function send(obj) {
+  if (wsReady) ws.send(JSON.stringify(obj));
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+function handleStats(msg) {
+  document.getElementById("stat-persons").textContent =
+    msg.mode === "TRACKING" ? (msg.personas ?? "0") : "—";
+  document.getElementById("stat-fps").textContent =
+    msg.fps > 0 ? msg.fps + " fps" : "—";
+  if (msg.fps > 0) {
+    const el = document.getElementById("stat-fps");
+    el.style.color = msg.fps >= 30 ? "var(--accent)" : msg.fps >= 15 ? "var(--warn)" : "var(--danger)";
+  }
+  document.getElementById("stat-source-sm").textContent = msg.source || "—";
+  if (msg.model) {
+    document.getElementById("stat-model").textContent = msg.model.replace(".pt","");
+    // Marcar botón activo
+    document.querySelectorAll("#model-grid .btn").forEach(b => b.classList.remove("primary"));
+    const key = msg.model.replace(".","").replace("pt","");
+    const btn = document.getElementById("mdl-" + msg.model.replace(".pt",""));
+    if (btn) btn.classList.add("primary");
+  }
+  if (msg.imgsz !== undefined) {
+    document.getElementById("imgsz-select").value = msg.imgsz;
+  }
+  if (msg.conf !== undefined) {
+    const pct = Math.round(msg.conf * 100);
+    document.getElementById("conf-val").textContent = pct + "%";
+    document.getElementById("conf-slider").value = pct;
+  }
+
+  const pill  = document.getElementById("mode-pill");
+  const label = document.getElementById("mode-label");
+  const mode  = (msg.mode || "MENU").toUpperCase();
+  pill.className = "pill mode-" + mode.toLowerCase();
+  label.textContent = mode === "CALIBRANDO" ? "Calibrando" :
+                      mode === "TRACKING"   ? "Tracking activo" : "En espera";
+
+  calibMode = (mode === "CALIBRANDO");
+  const vw = document.getElementById("video-wrap");
+  vw.classList.toggle("calib-cursor", calibMode);
+}
+
+// ── Zone overlay ──────────────────────────────────────────────────────────────
+function handleZone(msg) {
+  zonePoints = msg.points || [];
+  frameW = msg.fw || frameW;
+  frameH = msg.fh || frameH;
+  document.getElementById("pt-count").textContent = zonePoints.length;
+  renderZoneSVG();
+}
+
+function handleAck(msg) {
+  if (msg.action === "add_point" || msg.action === "undo_point") {
+    zonePoints = msg.points || [];
+    document.getElementById("pt-count").textContent = zonePoints.length;
+    renderZoneSVG();
+  }
+  if (msg.action === "confirm_zone") {
+    toast(msg.msg, msg.ok ? "var(--accent)" : "var(--danger)");
+  }
+  if (msg.action === "reset_zone") {
+    zonePoints = [];
+    document.getElementById("pt-count").textContent = 0;
+    renderZoneSVG();
+  }
+}
+
+// ── SVG overlay ───────────────────────────────────────────────────────────────
+function renderZoneSVG() {
+  const svg  = document.getElementById("zone-svg");
+  const img  = document.getElementById("stream");
+  const wrap = document.getElementById("video-wrap");
+
+  // Calcular el rect real que ocupa la imagen (object-fit: contain)
+  const iw = img.naturalWidth  || frameW;
+  const ih = img.naturalHeight || frameH;
+  const cw = wrap.clientWidth;
+  const ch = wrap.clientHeight;
+  const scale  = Math.min(cw / iw, ch / ih);
+  const dispW  = iw * scale;
+  const dispH  = ih * scale;
+  const offX   = (cw - dispW) / 2;
+  const offY   = (ch - dispH) / 2;
+
+  // Convertir puntos frame → display
+  const pts2d = zonePoints.map(([fx, fy]) => ({
+    sx: offX + (fx / iw) * dispW,
+    sy: offY + (fy / ih) * dispH,
+  }));
+
+  svg.innerHTML = "";
+
+  if (pts2d.length >= 3) {
+    const poly = document.createElementNS("http://www.w3.org/2000/svg","polygon");
+    poly.setAttribute("points", pts2d.map(p => `${p.sx},${p.sy}`).join(" "));
+    poly.setAttribute("class", "zone-poly");
+    svg.appendChild(poly);
+  } else if (pts2d.length >= 2) {
+    for (let i = 0; i < pts2d.length - 1; i++) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+      line.setAttribute("x1", pts2d[i].sx);   line.setAttribute("y1", pts2d[i].sy);
+      line.setAttribute("x2", pts2d[i+1].sx); line.setAttribute("y2", pts2d[i+1].sy);
+      line.setAttribute("stroke","#00ff88"); line.setAttribute("stroke-width","2");
+      line.setAttribute("stroke-dasharray","6 4");
+      svg.appendChild(line);
+    }
+  }
+
+  pts2d.forEach((p, idx) => {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    circle.setAttribute("cx", p.sx); circle.setAttribute("cy", p.sy);
+    circle.setAttribute("r", 6); circle.setAttribute("class","zone-pt");
+    svg.appendChild(circle);
+
+    const text = document.createElementNS("http://www.w3.org/2000/svg","text");
+    text.setAttribute("x", p.sx + 9); text.setAttribute("y", p.sy - 6);
+    text.setAttribute("fill","#fff"); text.setAttribute("font-size","11");
+    text.setAttribute("font-family","monospace");
+    text.textContent = idx + 1;
+    svg.appendChild(text);
+  });
+}
+
+// Recalcular SVG al cambiar tamaño
+window.addEventListener("resize", renderZoneSVG);
+
+// ── Click en video → agregar punto ───────────────────────────────────────────
+document.getElementById("video-wrap").addEventListener("click", (e) => {
+  if (!calibMode) {
+    toast("Primero reiniciá la zona para calibrar", "var(--warn)");
+    return;
+  }
+  if (!wsReady) {
+    toast("Conectando… intentá de nuevo", "var(--warn)");
+    return;
+  }
+  // Ignorar clics en el panel SVG cuando hay puntos (click en círculo de punto)
+  if (e.target.tagName === "circle") return;
+
+  const img  = document.getElementById("stream");
+  const wrap = document.getElementById("video-wrap");
+  const rect = wrap.getBoundingClientRect();
+
+  const iw = img.naturalWidth  || frameW;
+  const ih = img.naturalHeight || frameH;
+  const cw = wrap.clientWidth;
+  const ch = wrap.clientHeight;
+  const scale = Math.min(cw / iw, ch / ih);
+  const dispW = iw * scale;
+  const dispH = ih * scale;
+  const offX  = (cw - dispW) / 2;
+  const offY  = (ch - dispH) / 2;
+
+  const localX = e.clientX - rect.left;
+  const localY = e.clientY - rect.top;
+
+  // Mapear al espacio del frame
+  const fx = Math.round((localX - offX) / dispW * iw);
+  const fy = Math.round((localY - offY) / dispH * ih);
+
+  if (fx < 0 || fy < 0 || fx > iw || fy > ih) return;
+
+  send({ action: "add_point",
+         x: fx, y: fy,
+         fw: iw, fh: ih,
+         dw: iw, dh: ih });
+});
+
+// ── Acciones de fuente ────────────────────────────────────────────────────────
+let webcamScan = false;
+const TAPO_URL = "rtsp://mpalenque:madariaga1@192.168.0.96:554/stream1";
+
+function selectSource(type, value, label) {
+  document.querySelectorAll(".source-btn").forEach(b => b.classList.remove("active"));
+  if (type === "tapo") {
+    document.getElementById("btn-tapo").classList.add("active");
+    send({ action: "set_source", source: TAPO_URL, label: "Tapo RTSP" });
+    send({ action: "start_stream" });
+    toast("Conectando a Tapo…");
+  } else if (type === "webcam") {
+    send({ action: "set_source", source: value, label: label });
+    send({ action: "start_stream" });
+    toast(`Usando webcam índice ${value}`);
+  }
+}
+
+async function toggleWebcams() {
+  const list = document.getElementById("webcam-list");
+  if (list.style.display !== "none") {
+    list.style.display = "none"; return;
+  }
+  list.style.display = "flex";
+  list.innerHTML = `<div style="font-size:12px;color:var(--txt2);padding:4px 0">Escaneando…</div>`;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    stream.getTracks().forEach(t => t.stop());
+  } catch(_) {}
+
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cams = devices.filter(d => d.kind === "videoinput");
+
+  list.innerHTML = "";
+  if (cams.length === 0) {
+    list.innerHTML = `<div style="font-size:12px;color:var(--txt2)">No se encontraron webcams</div>`;
+    return;
+  }
+  cams.forEach((cam, idx) => {
+    const btn = document.createElement("button");
+    btn.className = "source-btn";
+    btn.innerHTML = `<span class="icon">🎥</span>
+      <div><div class="lbl">${cam.label || "Cámara " + idx}</div>
+      <div class="sub">índice ${idx}</div></div>`;
+    btn.onclick = () => {
+      document.querySelectorAll(".source-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectSource("webcam", idx, cam.label || `Webcam ${idx}`);
+    };
+    list.appendChild(btn);
+  });
+}
+
+// ── Upload / drag & drop ──────────────────────────────────────────────────────
+const dropZone  = document.getElementById("drop-zone");
+const fileInput = document.getElementById("file-input");
+
+dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("drag-over");
+  const file = e.dataTransfer.files[0];
+  if (file) uploadFile(file);
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files[0]) uploadFile(fileInput.files[0]);
+});
+
+async function uploadFile(file) {
+  toast(`Subiendo ${file.name}…`);
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res  = await fetch("/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.ok) {
+      document.querySelectorAll(".source-btn").forEach(b => b.classList.remove("active"));
+      toast(`✓ ${data.name} cargado`);
+      send({ action: "start_stream" });
+    } else {
+      toast("Error al subir el archivo", "var(--danger)");
+    }
+  } catch (err) {
+    toast("Error de red al subir", "var(--danger)");
+  }
+}
+
+// ── Zona ──────────────────────────────────────────────────────────────────────
+let currentModel = "yolo11m.pt";
+let currentImgsz = 640;
+
+function setModel(name) {
+  currentModel = name;
+  send({ action: "set_model", model: name, imgsz: currentImgsz, half: true });
+  toast(`Cargando ${name}…`, "var(--accent2)");
+}
+function setImgsz(val) {
+  currentImgsz = parseInt(val);
+  send({ action: "set_model", model: currentModel, imgsz: currentImgsz, half: true });
+  toast(`Inferencia a ${val}px`);
+}
+
+function undoPoint()   { send({ action: "undo_point" }); }
+function confirmZone() { send({ action: "confirm_zone" }); }
+function resetZone()   { send({ action: "reset_zone" }); }
+
+let confTimer;
+function onConfChange(v) {
+  document.getElementById("conf-val").textContent = v + "%";
+}
+function sendConf(v) {
+  send({ action: "set_conf", conf: parseFloat(v) / 100 });
+  toast(`Confianza: ${v}%`);
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg, color = "var(--accent)") {
+  const el = document.getElementById("toast");
+  el.textContent  = msg;
+  el.style.color  = color;
+  el.style.borderColor = color;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+connectWS();
+</script>
+</body>
+</html>
